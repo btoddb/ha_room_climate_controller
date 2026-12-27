@@ -47,7 +47,8 @@
         },
         "ghcr.io/devcontainers/features/python:1": {
             // minimum for ha_room_climate_controller is 3.14
-            "version": "3.14"
+            "version": "3.14",
+            "installTools": false
         },
         "ghcr.io/devcontainers-extra/features/apt-packages:1": {
             // moreutils provides sponge
