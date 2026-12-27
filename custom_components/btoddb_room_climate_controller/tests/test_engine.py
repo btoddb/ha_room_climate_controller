@@ -1368,7 +1368,7 @@ def test_fan_only_never_emits_set_temperature():
     )
     assert not any(isinstance(c, SetTemperature) for c in cmds_split_ac)
 
-    # Split heater, native fan-only (room too warm to need heat).
+    # Split heater in use but idle (room too warm to need heat), override on.
     cmds_split_heater_native = compute_commands(
         _base(
             heater=_climate(
@@ -1378,6 +1378,7 @@ def test_fan_only_never_emits_set_temperature():
                 current_setpoint=50.0,
             ),
             use_heater=True,
+            heater_fan_only_override=True,
             room_temp=68.0,
             target_heating=68.0,
         )
@@ -1434,7 +1435,7 @@ def test_fan_only_never_emits_set_temperature():
     )
     assert not any(isinstance(c, SetTemperature) for c in cmds_combined_override)
 
-    # Combined, heater-native fan-only (room warm enough not to heat).
+    # Combined, heater in use but idle (room warm enough not to heat), override on.
     cmds_combined_native = compute_commands(
         _base(
             combined=True,
@@ -1450,6 +1451,7 @@ def test_fan_only_never_emits_set_temperature():
             target_heating=62.0,
             heating_medium=65.0,
             heating_high=62.0,
+            ac_fan_only_override=True,
         )
     )
     assert any(
@@ -1764,6 +1766,7 @@ def test_combined_fan_only_heater_only_uses_heating_tiers():
             target_heating=62.0,
             heating_medium=65.0,
             heating_high=62.0,
+            ac_fan_only_override=True,
         )
     )
     assert any(isinstance(c, SetHvacMode) and c.hvac_mode == "fan_only" for c in cmds)
@@ -1907,8 +1910,8 @@ def test_window_open_ac_fan_only_override_still_runs():
     assert not any(isinstance(c, SetHvacMode) and c.hvac_mode == "cool" for c in cmds)
 
 
-def test_window_open_heater_native_fan_only():
-    """CC-20: a fan-capable heater still runs native fan-only with the window open."""
+def test_window_open_heater_fan_only_override_still_runs():
+    """CC-20: the heater fan-only override still circulates with the window open."""
     cmds = compute_commands(
         _base(
             heater=_climate(
@@ -1917,6 +1920,7 @@ def test_window_open_heater_native_fan_only():
                 fan_modes=("low", "high"),
             ),
             use_heater=True,
+            heater_fan_only_override=True,
             room_temp=60.0,
             target_heating=68.0,
             window_open=True,
@@ -1924,6 +1928,49 @@ def test_window_open_heater_native_fan_only():
     )
     assert any(isinstance(c, SetHvacMode) and c.hvac_mode == "fan_only" for c in cmds)
     assert not any(isinstance(c, SetHvacMode) and c.hvac_mode == "heat" for c in cmds)
+
+
+def test_idle_split_heater_goes_off_without_fan_only_override():
+    """A fan-capable heater that is in use but not heating turns Off, not Fan Only."""
+    cmds = compute_commands(
+        _base(
+            heater=_climate(
+                hvac="heat",
+                hvac_modes=("off", "heat", "fan_only"),
+                fan_modes=("low", "high"),
+            ),
+            use_heater=True,
+            room_temp=72.0,
+            target_heating=68.0,
+        )
+    )
+    assert any(isinstance(c, SetHvacMode) and c.hvac_mode == "off" for c in cmds)
+    assert not any(
+        isinstance(c, SetHvacMode) and c.hvac_mode == "fan_only" for c in cmds
+    )
+
+
+def test_idle_combined_heat_pump_goes_off_without_fan_only_override():
+    """A combined heat pump that is in use but not heating turns Off, not Fan Only."""
+    cmds = compute_commands(
+        _base(
+            combined=True,
+            ac=_climate(
+                hvac="heat",
+                hvac_modes=("off", "cool", "heat", "fan_only"),
+                fan_modes=("low", "medium", "high"),
+            ),
+            use_ac=False,
+            use_heater=True,
+            room_temp=72.0,
+            target_heating=68.0,
+        )
+    )
+    assert any(isinstance(c, SetHvacMode) and c.hvac_mode == "off" for c in cmds)
+    assert not any(
+        isinstance(c, SetHvacMode) and c.hvac_mode == "fan_only" for c in cmds
+    )
+    assert not any(isinstance(c, SetFanMode) for c in cmds)
 
 
 # --- multi-window aggregation + fail-safe (CC-20 / CC-21) -------------------

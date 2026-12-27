@@ -543,23 +543,18 @@ def _combined(inp: EngineInputs, out: _Out) -> None:  # noqa: PLR0912
         and _wants_heat(inp.room_temp, inp.target_heating, ac.hvac_mode == HEAT)
     )
     uses_disabled = not inp.use_ac and not inp.use_heater
-    ac_override_fan_only = (
+    # Fan-only between conditioning calls is opt-in: an idle heat pump goes Off
+    # unless the fan-only override is on. A combined room has only the A/C
+    # override (the heater's is hidden), so it covers idle heating too.
+    use_fan_only = (
         inp.ac_fan_only_override
         and ac.has_fan
         and (
             (inp.use_ac and not needs_cool)
+            or (inp.use_heater and not needs_heat)
             or (not inp.use_ac and (not inp.has_fan or inp.use_fan))
         )
     )
-    native_heater_fan_only = (
-        inp.use_heater and ac.has_fan and not needs_heat and not uses_disabled
-    )
-    if uses_disabled:
-        use_fan_only = (
-            inp.ac_fan_only_override and ac.has_fan and (not inp.has_fan or inp.use_fan)
-        )
-    else:
-        use_fan_only = ac_override_fan_only or native_heater_fan_only
 
     if uses_disabled and not use_fan_only:
         decision = OFF
@@ -707,7 +702,8 @@ def _split_heater(inp: EngineInputs, out: _Out) -> None:
         and not inp.window_open
         and _wants_heat(inp.room_temp, inp.target_heating, heater.hvac_mode == HEAT)
     )
-    native_fan_only = inp.use_heater and not needs_heat and heater.has_fan
+    # Fan-only between heat calls is opt-in: an idle heater goes Off unless
+    # the fan-only override is on.
     override_fan_only = (
         inp.heater_fan_only_override
         and heater.has_fan
@@ -716,11 +712,7 @@ def _split_heater(inp: EngineInputs, out: _Out) -> None:
             or (not inp.use_heater and (not inp.has_fan or inp.use_fan))
         )
     )
-    decision = (
-        HEAT
-        if needs_heat
-        else (FAN_ONLY if (native_fan_only or override_fan_only) else OFF)
-    )
+    decision = HEAT if needs_heat else (FAN_ONLY if override_fan_only else OFF)
     current = heater.hvac_mode
 
     # CC-41: a held heater (and its power switch) is left alone; the companion
