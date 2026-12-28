@@ -186,7 +186,7 @@ export class RoomClimateProfilesPanel extends LitElement {
     label: string,
     useEntityId: string | undefined,
     tempEntityId: string | undefined,
-    extraToggle?: { label: string; entityId?: string },
+    extraToggles: { label: string; entityId?: string }[] = [],
     humidityEntityId?: string
   ): TemplateResult | typeof nothing {
     const tempObj = entityConfigured(tempEntityId)
@@ -195,13 +195,16 @@ export class RoomClimateProfilesPanel extends LitElement {
     const useObj = entityConfigured(useEntityId)
       ? getStateObj(this.hass, useEntityId!)
       : undefined;
-    const extraObj = entityConfigured(extraToggle?.entityId)
-      ? getStateObj(this.hass, extraToggle!.entityId!)
-      : undefined;
+    const extras = extraToggles.flatMap((t) => {
+      const obj = entityConfigured(t.entityId)
+        ? getStateObj(this.hass, t.entityId!)
+        : undefined;
+      return obj ? [{ label: t.label, obj }] : [];
+    });
     const humidityObj = entityConfigured(humidityEntityId)
       ? getStateObj(this.hass, humidityEntityId!)
       : undefined;
-    if (!tempObj && !useObj && !extraObj && !humidityObj) return nothing;
+    if (!tempObj && !useObj && extras.length === 0 && !humidityObj) return nothing;
 
     return html`
       <div class="profile-device-row">
@@ -213,14 +216,14 @@ export class RoomClimateProfilesPanel extends LitElement {
             : nothing}
         </div>
         <div class="profile-device-toggles">
-          ${extraObj
-            ? html`
-                <div class="profile-use">
-                  <span class="profile-use-label">${extraToggle!.label}</span>
-                  <ha-entity-toggle .hass=${this.hass} .stateObj=${extraObj}></ha-entity-toggle>
-                </div>
-              `
-            : nothing}
+          ${extras.map(
+            (extra) => html`
+              <div class="profile-use">
+                <span class="profile-use-label">${extra.label}</span>
+                <ha-entity-toggle .hass=${this.hass} .stateObj=${extra.obj}></ha-entity-toggle>
+              </div>
+            `
+          )}
           ${useObj
             ? html`
                 <div class="profile-use">
@@ -240,21 +243,21 @@ export class RoomClimateProfilesPanel extends LitElement {
     }
     return html`
       <div class="profile-room-block">
-        ${this._renderDeviceRow("Cooling", room.useCooling, room.cooling, {
-          label: "Fan Ovr",
-          entityId: room.fanOverride,
-        })}
+        ${this._renderDeviceRow("Cooling", room.useCooling, room.cooling, [
+          { label: "Dev Mgd", entityId: room.managedCooling },
+          { label: "Fan Ovr", entityId: room.fanOverride },
+        ])}
         ${room.has_heating !== false
-          ? this._renderDeviceRow("Heating", room.useHeating, room.heating)
+          ? this._renderDeviceRow("Heating", room.useHeating, room.heating, [
+              { label: "Dev Mgd", entityId: room.managedHeating },
+            ])
           : nothing}
         ${room.fans.map((fan) =>
           this._renderDeviceRow(
             fan.label,
             fan.useEntity,
             fan.tempEntity,
-            fan.reversible
-              ? { label: "Reverse", entityId: fan.reverseEntity }
-              : undefined,
+            fan.reversible ? [{ label: "Reverse", entityId: fan.reverseEntity }] : [],
             fan.humidityEntity
           )
         )}
@@ -263,7 +266,7 @@ export class RoomClimateProfilesPanel extends LitElement {
               "Vent Fan",
               room.vent.useEntity,
               room.vent.tempEntity,
-              undefined,
+              [],
               room.vent.humidityEntity
             )
           : nothing}

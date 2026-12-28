@@ -42,6 +42,10 @@ export function buildLiveRoomFromConfig(
     useCooling: config.use_ac,
     useHeating: meta.has_heating ? config.use_heater : undefined,
     fanOverride: config.ac_fan_only_override,
+    managedCooling: config.ac_device_managed,
+    // A combined room resolves the heater key to the shared A/C switch; the
+    // profile side has no heating toggle there, so paste simply skips it.
+    managedHeating: meta.has_heating ? config.heater_device_managed : undefined,
     cooling: config.target_cooling,
     heating: meta.has_heating ? config.target_heating : undefined,
     fans: config.fans.map((f) => ({

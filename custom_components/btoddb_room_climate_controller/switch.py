@@ -12,11 +12,16 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
+    DEVICE_COOLING,
     DEVICE_FAN,
+    DEVICE_HEATING,
     DEVICE_USE_ICONS,
+    KEY_AC_DEVICE_MANAGED,
     KEY_AC_FAN_ONLY,
+    KEY_HEATER_DEVICE_MANAGED,
     KEY_HEATER_FAN_ONLY,
     KEY_MANUAL_MODE,
+    KEY_PROFILE_DEVICE_MANAGED,
     KEY_PROFILE_ENABLED,
     KEY_PROFILE_FAN_OVERRIDE,
     KEY_PROFILE_USE,
@@ -117,6 +122,24 @@ def _room_specs(room: Room) -> list[_SwitchSpec]:
                 icon="mdi:fan-auto",
             )
         )
+    # CC-49: device-managed mode, one switch per climate device. A combined
+    # heat pump is one device, so it gets only the A/C switch.
+    if room.has_device_managed(DEVICE_COOLING):
+        specs.append(
+            _SwitchSpec(
+                key=KEY_AC_DEVICE_MANAGED,
+                name="A/C device-managed",
+                icon="mdi:thermostat-auto",
+            )
+        )
+    if room.has_device_managed(DEVICE_HEATING):
+        specs.append(
+            _SwitchSpec(
+                key=KEY_HEATER_DEVICE_MANAGED,
+                name="Heater device-managed",
+                icon="mdi:thermostat-auto",
+            )
+        )
     return specs
 
 
@@ -158,6 +181,11 @@ async def async_setup_entry(
             entities.append(ProfileFanReverseSwitch(entry, profile, eid))
         if room.has_ac and room.ac_fan_only:
             entities.append(ProfileFanOverrideSwitch(entry, profile))
+        entities.extend(
+            ProfileDeviceManagedSwitch(entry, profile, device)
+            for device in (DEVICE_COOLING, DEVICE_HEATING)
+            if room.has_device_managed(device)
+        )
         async_add_entities(entities, config_subentry_id=room.room_id)
 
     for profile in hub.profiles:
@@ -199,7 +227,7 @@ class _BaseRestoreSwitch(SwitchEntity, RestoreEntity):
 
 
 class RoomSwitch(_BaseRestoreSwitch):
-    """A per-room toggle (use device / manual mode / fan-only override)."""
+    """A per-room toggle (use / manual mode / fan-only override / device-managed)."""
 
     def __init__(
         self, entry: RoomClimateConfigEntry, room: Room, spec: _SwitchSpec
@@ -387,6 +415,52 @@ class ProfileFanOverrideSwitch(_BaseProfileSwitch):
     @callback
     def _apply_to_profile(self, profile: Profile) -> None:
         profile.fan_override = bool(self._attr_is_on)
+
+
+class ProfileDeviceManagedSwitch(_BaseProfileSwitch):
+    """A profile's device-managed preset for one climate device (PR-15)."""
+
+    def __init__(
+        self, entry: RoomClimateConfigEntry, profile: Profile, device: str
+    ) -> None:
+        """Initialize."""
+        super().__init__(entry, profile)
+        self._device = device
+        self._attr_unique_id = profile_uid(
+            entry.entry_id, profile.id, KEY_PROFILE_DEVICE_MANAGED[device]
+        )
+        self._attr_name = {
+            DEVICE_COOLING: "Cooling device-managed",
+            DEVICE_HEATING: "Heating device-managed",
+        }[device]
+        self._attr_icon = "mdi:thermostat-auto"
+        preset = profile.presets.get(device)
+        self._attr_is_on = bool(preset.device_managed) if preset else False
+
+    def _log_edit(self) -> None:
+        profile = self._entry.runtime_data.get_profile(self._profile_id)
+        _PROFILE_LOGGER.info(
+            "[room=%s profile=%s] Profile preset edited: %s device-managed → %s",
+            profile.room if profile else "unknown",
+            profile.name if profile else "unknown",
+            self._device,
+            "on" if self._attr_is_on else "off",
+        )
+
+    async def async_turn_on(self, **_kwargs: Any) -> None:
+        """Enable the device-managed preset."""
+        await super().async_turn_on(**_kwargs)
+        self._log_edit()
+
+    async def async_turn_off(self, **_kwargs: Any) -> None:
+        """Disable the device-managed preset."""
+        await super().async_turn_off(**_kwargs)
+        self._log_edit()
+
+    @callback
+    def _apply_to_profile(self, profile: Profile) -> None:
+        preset = profile.ensure_preset(self._device)
+        preset.device_managed = bool(self._attr_is_on)
 
 
 class ProfileFanUseSwitch(_BaseProfileSwitch):

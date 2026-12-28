@@ -84,6 +84,8 @@ function toRoutine(p: WsProfile): RoutineConfig {
     useCooling: presets.cooling?.use_entity ?? undefined,
     useHeating: presets.heating?.use_entity ?? undefined,
     fanOverride: p.entities.fan_override ?? undefined,
+    managedCooling: presets.cooling?.device_managed_entity ?? undefined,
+    managedHeating: presets.heating?.device_managed_entity ?? undefined,
     cooling: presets.cooling?.temp_entity ?? "",
     heating: presets.heating?.temp_entity ?? undefined,
     fans: (p.entities.fan_presets ?? []).map((fp) => ({

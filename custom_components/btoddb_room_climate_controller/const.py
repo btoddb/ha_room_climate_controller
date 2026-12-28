@@ -244,6 +244,10 @@ KEY_RESUME_CONTROL: Final = "resume_control"
 KEY_MANUAL_MODE: Final = "manual_mode"
 KEY_AC_FAN_ONLY: Final = "ac_fan_only_override"
 KEY_HEATER_FAN_ONLY: Final = "heater_fan_only_override"
+# Device-managed mode switches (CC-49), one per climate role; a combined heat
+# pump has only the A/C one.
+KEY_AC_DEVICE_MANAGED: Final = "ac_device_managed"
+KEY_HEATER_DEVICE_MANAGED: Final = "heater_device_managed"
 KEY_ROOM_TEMPERATURE: Final = "room_temperature"
 KEY_ROOM_HUMIDITY: Final = "room_humidity"
 KEY_ROOM_POWER: Final = "room_power"
@@ -267,6 +271,17 @@ KEY_PROFILE_USE: Final = {  # preset use toggle per device
     DEVICE_HEATING: "use_heating",
     DEVICE_FAN: "use_fan",
     DEVICE_VENT: "use_vent_fan",
+}
+# Device-managed preset toggle per climate device (PR-15); a combined heat
+# pump has only the cooling one.
+KEY_PROFILE_DEVICE_MANAGED: Final = {
+    DEVICE_COOLING: "device_managed_cooling",
+    DEVICE_HEATING: "device_managed_heating",
+}
+# Room live device-managed switch per climate device (CC-49).
+KEY_DEVICE_MANAGED: Final = {
+    DEVICE_COOLING: KEY_AC_DEVICE_MANAGED,
+    DEVICE_HEATING: KEY_HEATER_DEVICE_MANAGED,
 }
 # Vent fan's profile humidity-target preset entity (PR-13).
 KEY_PROFILE_VENT_HUMIDITY: Final = "vent_fan_humidity"

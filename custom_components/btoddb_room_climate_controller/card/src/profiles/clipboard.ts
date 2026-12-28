@@ -10,6 +10,9 @@ export interface ClipboardDevicePreset {
   /** This device's own humidity target (issue #77); absent from pre-humidity
   payloads, which must still parse and apply unchanged. */
   humidity?: number;
+  /** Device-managed preset (PR-15, cooling/heating only); absent from older
+  payloads, which leave the target's toggle unchanged. */
+  deviceManaged?: boolean;
 }
 
 /** v3 per-fan clipboard entry, matched onto a target room's fans by `slug`. */
@@ -78,14 +81,26 @@ export function buildClipboardPayload(
     const entry: ClipboardRoomTemps = {};
     const coolingTemp = readTemp(hass, room.cooling);
     const coolingUse = readUse(hass, room.useCooling);
-    if (coolingTemp !== undefined || coolingUse !== undefined) {
+    const coolingManaged = readUse(hass, room.managedCooling);
+    if (
+      coolingTemp !== undefined ||
+      coolingUse !== undefined ||
+      coolingManaged !== undefined
+    ) {
       entry.cooling = { temp: coolingTemp, use: coolingUse };
+      if (coolingManaged !== undefined) entry.cooling.deviceManaged = coolingManaged;
     }
     if (room.has_heating !== false) {
       const heatingTemp = readTemp(hass, room.heating);
       const heatingUse = readUse(hass, room.useHeating);
-      if (heatingTemp !== undefined || heatingUse !== undefined) {
+      const heatingManaged = readUse(hass, room.managedHeating);
+      if (
+        heatingTemp !== undefined ||
+        heatingUse !== undefined ||
+        heatingManaged !== undefined
+      ) {
         entry.heating = { temp: heatingTemp, use: heatingUse };
+        if (heatingManaged !== undefined) entry.heating.deviceManaged = heatingManaged;
       }
     }
     if (room.has_fan !== false && room.fans.length > 0) {
@@ -170,13 +185,21 @@ export function applyClipboardPayload(
       key: keyof ClipboardRoomTemps;
       useId?: string;
       tempId?: string;
+      managedId?: string;
       enabled: boolean;
     }[] = [
-      { key: "cooling", useId: room.useCooling, tempId: room.cooling, enabled: true },
+      {
+        key: "cooling",
+        useId: room.useCooling,
+        tempId: room.cooling,
+        managedId: room.managedCooling,
+        enabled: true,
+      },
       {
         key: "heating",
         useId: room.useHeating,
         tempId: room.heating,
+        managedId: room.managedHeating,
         enabled: room.has_heating !== false,
       },
     ];
@@ -193,6 +216,10 @@ export function applyClipboardPayload(
       }
       if (preset.temp !== undefined && entityConfigured(dev.tempId)) {
         setValue(dev.tempId!, preset.temp);
+        applied++;
+      }
+      if (preset.deviceManaged !== undefined && entityConfigured(dev.managedId)) {
+        setUse(dev.managedId!, preset.deviceManaged);
         applied++;
       }
     }

@@ -2956,3 +2956,268 @@ def test_unheld_fan_unchanged():
     cmds = compute_commands(_base(fans=(_fan_control(held=False),), room_temp=76.0))
     assert cmds == compute_commands(_base(fans=(_fan_control(),), room_temp=76.0))
     assert cmds[0] == FanTurnOn("fan.tower")
+
+
+# --- device-managed mode (CC-49..CC-51) -------------------------------------
+_HP_MODES = ("off", "cool", "heat", "fan_only")
+
+
+def test_managed_split_ac_cools_at_target_regardless_of_room_temp():
+    """CC-49/CC-50: Use on → cool at int(target), no offset, no fan mode."""
+    cmds = compute_commands(
+        _base(
+            ac=_climate(hvac="off", hvac_modes=_HP_MODES, fan_modes=("low", "high")),
+            use_ac=True,
+            ac_device_managed=True,
+            room_temp=65.0,  # far below the cooling target: unmanaged stays Off
+            target_cooling=72.9,
+        )
+    )
+    assert cmds == [
+        SetHvacMode("climate.ac", "cool"),
+        Delay(2000),
+        SetTemperature("climate.ac", 72, "cool"),
+    ]
+
+
+def test_managed_split_ac_converged_emits_nothing():
+    """CC-49: once mode and setpoint match, the device is left alone."""
+    cmds = compute_commands(
+        _base(
+            ac=_climate(
+                hvac="cool",
+                fan_mode="low",
+                hvac_modes=_HP_MODES,
+                fan_modes=("low", "high"),
+                current_setpoint=72.0,
+            ),
+            use_ac=True,
+            ac_device_managed=True,
+            ac_fan_only_override=True,
+            room_temp=90.0,  # unmanaged would push the fan to high
+        )
+    )
+    assert cmds == []
+
+
+def test_managed_split_ac_use_off_turns_off_ignoring_fan_only_override():
+    """CC-49/CC-51: Use off → Off; the fan-only override never applies."""
+    cmds = compute_commands(
+        _base(
+            ac=_climate(hvac="cool", hvac_modes=_HP_MODES, fan_modes=("low", "high")),
+            use_ac=False,
+            ac_device_managed=True,
+            ac_fan_only_override=True,
+        )
+    )
+    assert _types(cmds) == ["SetHvacMode", "Delay", "TurnOffClimate"]
+    assert cmds[0] == SetHvacMode("climate.ac", "off")
+
+
+def test_managed_split_ac_window_open_turns_off():
+    """CC-51: an open window still suppresses a device-managed device (CC-20)."""
+    cmds = compute_commands(
+        _base(
+            ac=_climate(hvac="cool", hvac_modes=_HP_MODES),
+            use_ac=True,
+            ac_device_managed=True,
+            window_open=True,
+        )
+    )
+    assert cmds[0] == SetHvacMode("climate.ac", "off")
+    assert not any(isinstance(c, SetTemperature) for c in cmds)
+
+
+def test_managed_split_ac_target_change_sends_one_setpoint():
+    """CC-50: a new target (e.g. a profile apply) re-sends only the setpoint."""
+    cmds = compute_commands(
+        _base(
+            ac=_climate(
+                hvac="cool",
+                hvac_modes=_HP_MODES,
+                current_setpoint=72.0,
+                last_commanded_setpoint=72,
+                last_commanded_hvac_mode="cool",
+            ),
+            use_ac=True,
+            ac_device_managed=True,
+            target_cooling=74.0,
+        )
+    )
+    assert cmds == [SetTemperature("climate.ac", 74, "cool")]
+
+
+def test_managed_split_ac_power_switch_and_companion_fan_still_driven():
+    """CC-51: the power switch and a companion fan entity keep following."""
+    cmds = compute_commands(
+        _base(
+            ac=_climate(hvac="off", hvac_modes=("off", "cool")),
+            ac_power=SwitchInfo("switch.ac_power", is_on=False),
+            ac_fan=FanInfo(
+                "fan.ac",
+                is_on=False,
+                preset_mode=None,
+                percentage=0,
+                preset_modes=(),
+            ),
+            use_ac=True,
+            ac_device_managed=True,
+            room_temp=72.0,
+        )
+    )
+    assert cmds[0] == SwitchTurnOn("switch.ac_power")
+    assert SetHvacMode("climate.ac", "cool") in cmds
+    assert FanTurnOn("fan.ac") in cmds
+    assert FanSetPercentage("fan.ac", 10) in cmds
+
+
+def test_managed_split_ac_held_emits_nothing():
+    """CC-41 still wins: a held device-managed climate gets no commands."""
+    cmds = compute_commands(
+        _base(
+            ac=_climate(hvac="off", hvac_modes=_HP_MODES, held=True),
+            use_ac=True,
+            ac_device_managed=True,
+        )
+    )
+    assert cmds == []
+
+
+def test_managed_split_heater_heats_at_target():
+    """CC-49/CC-50: heater mirror — heat at int(target), no offset, no fan mode."""
+    cmds = compute_commands(
+        _base(
+            heater=_climate(
+                entity_id="climate.heater",
+                hvac="off",
+                hvac_modes=("off", "heat", "fan_only"),
+                fan_modes=("low", "high"),
+            ),
+            use_heater=True,
+            heater_device_managed=True,
+            heater_fan_only_override=True,
+            room_temp=75.0,  # far above the heating target: unmanaged stays Off
+            target_heating=68.0,
+        )
+    )
+    assert cmds == [
+        SetHvacMode("climate.heater", "heat"),
+        Delay(2000),
+        SetTemperature("climate.heater", 68, "heat"),
+    ]
+
+
+def test_managed_flags_are_per_device_in_split_rooms():
+    """CC-49: a managed heater leaves an unmanaged A/C on the normal rules."""
+    cmds = compute_commands(
+        _base(
+            ac=_climate(hvac="off", hvac_modes=("off", "cool")),
+            heater=_climate(
+                entity_id="climate.heater",
+                hvac="heat",
+                hvac_modes=("off", "heat"),
+                current_setpoint=68.0,
+            ),
+            use_ac=True,
+            use_heater=True,
+            heater_device_managed=True,
+            room_temp=70.0,  # between targets: unmanaged A/C stays off
+        )
+    )
+    assert cmds == []
+
+
+def _managed_hp(hvac, **kw):
+    defaults = dict(
+        combined=True,
+        ac=_climate(hvac=hvac, hvac_modes=_HP_MODES, fan_modes=("low", "high")),
+        ac_device_managed=True,
+        target_cooling=74.0,
+        target_heating=68.0,
+    )
+    defaults.update(kw)
+    return _base(**defaults)
+
+
+def _mode_and_setpoint(cmds):
+    modes = [c.hvac_mode for c in cmds if isinstance(c, SetHvacMode)]
+    temps = [c.temperature for c in cmds if isinstance(c, SetTemperature)]
+    assert not any(isinstance(c, SetFanMode) for c in cmds)
+    return (modes[0] if modes else None, temps[0] if temps else None)
+
+
+def test_managed_combined_single_use_picks_that_mode():
+    """CC-49: only one Use on → that mode, whatever the room temperature."""
+    heat = compute_commands(_managed_hp("off", use_heater=True, room_temp=80.0))
+    assert _mode_and_setpoint(heat) == ("heat", 68)
+    cool = compute_commands(_managed_hp("off", use_ac=True, room_temp=60.0))
+    assert _mode_and_setpoint(cool) == ("cool", 74)
+
+
+def test_managed_combined_single_use_switches_mode_from_the_other():
+    """CC-49: a profile flipping Use heater→A/C moves a heating pump to cool."""
+    cmds = compute_commands(_managed_hp("heat", use_ac=True, room_temp=70.0))
+    assert _mode_and_setpoint(cmds) == ("cool", 74)
+
+
+def test_managed_combined_both_uses_off_turns_off():
+    cmds = compute_commands(_managed_hp("heat", ac_fan_only_override=True))
+    assert _types(cmds) == ["SetHvacMode", "Delay", "TurnOffClimate"]
+
+
+def test_managed_combined_both_uses_idle_picks_by_midpoint():
+    """CC-49: both Uses on, not yet in cool/heat → midpoint (71) decides."""
+    both = dict(use_ac=True, use_heater=True)
+    warm = compute_commands(_managed_hp("off", room_temp=71.0, **both))
+    assert _mode_and_setpoint(warm) == ("cool", 74)
+    cold = compute_commands(_managed_hp("fan_only", room_temp=70.9, **both))
+    assert _mode_and_setpoint(cold) == ("heat", 68)
+
+
+def test_managed_combined_both_uses_mode_is_sticky_between_targets():
+    """CC-49: the current mode holds until the other target is crossed by 1°."""
+    both = dict(use_ac=True, use_heater=True)
+    # Heating, room drifts up to just under cooling target + 1: stays heat.
+    stay_heat = compute_commands(_managed_hp("heat", room_temp=74.9, **both))
+    assert _mode_and_setpoint(stay_heat) == (None, 68)
+    to_cool = compute_commands(_managed_hp("heat", room_temp=75.0, **both))
+    assert _mode_and_setpoint(to_cool) == ("cool", 74)
+    # Cooling, room drifts down to just above heating target - 1: stays cool.
+    stay_cool = compute_commands(_managed_hp("cool", room_temp=67.1, **both))
+    assert _mode_and_setpoint(stay_cool) == (None, 74)
+    to_heat = compute_commands(_managed_hp("cool", room_temp=67.0, **both))
+    assert _mode_and_setpoint(to_heat) == ("heat", 68)
+
+
+def test_managed_combined_converged_emits_nothing():
+    """CC-49/CC-51: right mode + setpoint → no commands, fan mode untouched."""
+    inp = _managed_hp(
+        "heat",
+        use_heater=True,
+        room_temp=60.0,  # unmanaged would set the fan to high
+        ac=_climate(
+            hvac="heat",
+            fan_mode="low",
+            hvac_modes=_HP_MODES,
+            fan_modes=("low", "high"),
+            current_setpoint=68.0,
+        ),
+    )
+    assert compute_commands(inp) == []
+
+
+def test_managed_combined_window_open_turns_off():
+    cmds = compute_commands(_managed_hp("heat", use_heater=True, window_open=True))
+    assert cmds[0] == SetHvacMode("climate.ac", "off")
+
+
+def test_unmanaged_defaults_unchanged():
+    """The device-managed flags default off and leave CC-35 offsets in place."""
+    inp = _base(use_ac=True, target_cooling=72.0, target_heating=68.0)
+    assert (inp.ac_setpoint_int, inp.heater_setpoint_int) == (70, 70)
+    managed = _base(ac_device_managed=True, heater_device_managed=True)
+    assert (managed.ac_setpoint_int, managed.heater_setpoint_int) == (72, 68)
+    # Combined: the shared (A/C) flag governs the heating setpoint too.
+    hp = _base(combined=True, ac_device_managed=True)
+    assert (hp.ac_setpoint_int, hp.heater_setpoint_int) == (72, 68)
+    assert _base(combined=True, heater_device_managed=True).heater_setpoint_int == 70

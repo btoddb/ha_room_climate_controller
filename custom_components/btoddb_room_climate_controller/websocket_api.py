@@ -20,15 +20,19 @@ from .const import (
     DEVICE_FAN,
     DEVICE_VENT,
     DOMAIN,
+    KEY_AC_DEVICE_MANAGED,
     KEY_AC_FAN_ONLY,
     KEY_AC_SETPOINT_HOLD,
+    KEY_DEVICE_MANAGED,
     KEY_GRAPH_TIME_RANGE,
+    KEY_HEATER_DEVICE_MANAGED,
     KEY_HEATER_FAN_ONLY,
     KEY_HEATER_SETPOINT_HOLD,
     KEY_HIGH_OFFSET,
     KEY_MANUAL_MODE,
     KEY_MEDIUM_OFFSET,
     KEY_OUTDOOR_TEMPERATURE,
+    KEY_PROFILE_DEVICE_MANAGED,
     KEY_PROFILE_ENABLED,
     KEY_PROFILE_FAN_OVERRIDE,
     KEY_PROFILE_PRESET,
@@ -206,6 +210,21 @@ def _serialize_room(
                 if room.has_heater and room.heater_fan_only
                 else None
             ),
+            # Device-managed mode switches (CC-49). A combined heat pump has
+            # one switch (the "ac" role), so both keys resolve to it.
+            "ac_device_managed": (
+                rr(KEY_AC_DEVICE_MANAGED, "switch") if room.has_ac else None
+            ),
+            "heater_device_managed": (
+                rr(
+                    KEY_AC_DEVICE_MANAGED
+                    if room.combined
+                    else KEY_HEATER_DEVICE_MANAGED,
+                    "switch",
+                )
+                if room.has_heater
+                else None
+            ),
             "temperature": rr(KEY_ROOM_TEMPERATURE, "sensor"),
             "humidity": rr(KEY_ROOM_HUMIDITY, "sensor")
             if room.humidity_sensor
@@ -290,6 +309,15 @@ def _serialize_profile(
             "use_entity": rp(KEY_PROFILE_USE[device], "switch"),
             "temp_entity": rp(KEY_PROFILE_PRESET[device], "number"),
         }
+        if room.has_device_managed(device):
+            # PR-15: device-managed preset; absent for devices without one
+            # (heating in a combined room, the vent fan).
+            presets[device]["device_managed"] = (
+                preset.device_managed if preset else False
+            )
+            presets[device]["device_managed_entity"] = rp(
+                KEY_PROFILE_DEVICE_MANAGED[device], "switch"
+            )
         if device == DEVICE_VENT:
             presets[device]["humidity"] = preset.humidity if preset else None
             presets[device]["humidity_entity"] = (
@@ -635,6 +663,12 @@ def _copy_device_preset(
     if target_eid and (state := hass.states.get(target_eid)) is not None:
         with contextlib.suppress(TypeError, ValueError):
             preset.temp = float(state.state)
+    if room.has_device_managed(device) and (
+        managed_eid := resolve_room_entity(
+            hass, entry.entry_id, room.key, KEY_DEVICE_MANAGED[device], "switch"
+        )
+    ):
+        preset.device_managed = hass.states.is_state(managed_eid, STATE_ON)
     if device != DEVICE_VENT or not room.humidity_sensor:
         return
     hum_eid = resolve_room_entity(

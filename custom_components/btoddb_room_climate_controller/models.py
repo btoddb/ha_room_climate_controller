@@ -316,6 +316,19 @@ class Room:
             notify_on_hold_end=bool(data.get(CONF_NOTIFY_ON_HOLD_END, True)),
         )
 
+    def has_device_managed(self, device: str) -> bool:
+        """
+        Whether ``device`` has its own device-managed switch (CC-49).
+
+        Cooling and heating each have one; a combined heat pump is one device,
+        so only its cooling role does.
+        """
+        if device == DEVICE_COOLING:
+            return self.has_ac
+        if device == DEVICE_HEATING:
+            return self.has_heater and not self.combined
+        return False
+
     def supports(self, device: str) -> bool:
         """Whether this room has the given device type (cooling/heating/fan/vent)."""
         if device == DEVICE_COOLING:
@@ -406,6 +419,9 @@ class DevicePreset:
     # Humidity-target preset (PR-13); only meaningful for the vent fan device —
     # cooling/heating presets leave this None.
     humidity: float | None = None
+    # Device-managed preset (PR-15); only meaningful for cooling/heating. In a
+    # combined room the cooling preset's value governs the shared device.
+    device_managed: bool = False
 
 
 @dataclass
@@ -472,7 +488,12 @@ class Profile:
             "fan_override": self.fan_override,
             "fan_reverse": self.fan_reverse,
             "presets": {
-                device: {"use": p.use, "temp": p.temp, "humidity": p.humidity}
+                device: {
+                    "use": p.use,
+                    "temp": p.temp,
+                    "humidity": p.humidity,
+                    "device_managed": p.device_managed,
+                }
                 for device, p in self.presets.items()
             },
             "fan_presets": {
@@ -503,6 +524,7 @@ class Profile:
                     use=bool(p.get("use", False)),
                     temp=float(p.get("temp", 0.0)),
                     humidity=(h if (h := p.get("humidity")) is None else float(h)),
+                    device_managed=bool(p.get("device_managed", False)),
                 )
                 for device, p in (data.get("presets") or {}).items()
             },

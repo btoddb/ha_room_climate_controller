@@ -17,7 +17,7 @@ a message tag):
 |---|---|
 | `custom_components.btoddb_room_climate_controller.sensor` | CC-L1 temperature, CC-L2 humidity, CC-L6 window changes |
 | `custom_components.btoddb_room_climate_controller.settings` | CC-L4 toggles, CC-L5 room add/change/remove, CC-L8 target/offset edits |
-| `custom_components.btoddb_room_climate_controller.profile` | CC-L3a–j profile events |
+| `custom_components.btoddb_room_climate_controller.profile` | CC-L3a–k profile events |
 | `custom_components.btoddb_room_climate_controller.capabilities` | CC-L10 capability dumps |
 
 The `RCC commanded` line (CC-L7), the vent fan override lines (CC-L11), the
@@ -70,6 +70,8 @@ useful for free-text filtering).
 **Lifecycle**
 - **CC-L3a** When a profile is applied (scheduled or explicit), including its presets:
   `[room=<key> profile=<name>] Profile '<name>' applied (scheduled|explicit): cooling on@72°F, heating off@68°F`
+  A cooling/heating preset whose device-managed toggle (PR-15) is on appends
+  ` device-managed`, e.g. `heating on@68°F device-managed`.
 - **CC-L3b** When a scheduled profile fires but is skipped because manual mode is on:
   `[room=<key> profile=<name>] Profile '<name>' skipped: manual mode active`
 - **CC-L3c** When a profile is created via the card:
@@ -88,6 +90,8 @@ useful for free-text filtering).
   `[room=<key> profile=<name>] Profile preset edited: <device> use → on|off`
 - **CC-L3i** When a profile's A/C fan-only override preset is changed:
   `[room=<key> profile=<name>] Profile preset edited: fan-only override → on|off`
+- **CC-L3k** When a profile's device-managed preset (PR-15) is changed:
+  `[room=<key> profile=<name>] Profile preset edited: <cooling|heating> device-managed → on|off`
 - **CC-L3j** When a profile's schedule time is changed:
   `[room=<key> profile=<name>] Profile schedule time → HH:MM`
 
@@ -99,7 +103,8 @@ useful for free-text filtering).
 Logged on the `…btoddb_room_climate_controller.settings` logger.
 
 Covers: **Use A/C**, **Use heater**, **Use fan**, **Manual mode**,
-**A/C fan-only override**, **Heater fan-only override**.
+**A/C fan-only override**, **Heater fan-only override**,
+**A/C device-managed**, **Heater device-managed** (CC-49).
 
 Any device command the toggle causes surfaces separately on the
 trigger-annotated `RCC commanded` line (CC-L7), e.g.
@@ -172,7 +177,10 @@ matches what was actually sent, even when an earlier command in the sequence
 (e.g. a `SetHvacMode`) changed the device's live range for a later one. The
 threshold context (`_threshold_context` in `controller.py`) lists the room
 temperature, the cooling/heating target/medium/high thresholds for each
-device type the room actually has, the bare room humidity (`humidity <N>%`)
+device type the room actually has (for a device-managed device, CC-49, the
+`(med … high …)` part is replaced by `device-managed` — e.g.
+`heating target 68°F device-managed` — since its fan-speed tiers are not in
+play), the bare room humidity (`humidity <N>%`)
 when a reading is available, then **per standalone fan**
 (`fan <object_id> target <N>°F (med <N>°F high <N>°F)`), appending that fan's
 own humidity target/offsets (CC-28) when configured —

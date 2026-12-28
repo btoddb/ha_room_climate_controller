@@ -10,6 +10,11 @@ export interface WsPresetDevice {
   cooling/heating presets. */
   humidity?: number | null;
   humidity_entity?: string | null;
+  /** Device-managed preset (PR-15). Present on cooling/heating presets whose
+  device has its own device-managed switch (not heating in a combined room);
+  older backends omit it. */
+  device_managed?: boolean;
+  device_managed_entity?: string | null;
 }
 
 /** One fan's full per-profile preset (use + temp + reverse), resolved to the
@@ -100,6 +105,12 @@ export interface WsRoom {
     manual_mode: string | null;
     ac_fan_only_override: string | null;
     heater_fan_only_override: string | null;
+    /** The A/C / heater device-managed switches (CC-49), or null when the
+    device is absent. A combined room resolves both to its single shared
+    switch. Older backends omit them, so readers must treat a missing value as
+    off. */
+    ac_device_managed?: string | null;
+    heater_device_managed?: string | null;
     temperature: string | null;
     humidity: string | null;
     power: string | null;

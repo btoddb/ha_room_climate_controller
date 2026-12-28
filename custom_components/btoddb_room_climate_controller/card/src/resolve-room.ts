@@ -68,6 +68,8 @@ export function resolveRoomConfig(
     manual_mode: e.manual_mode ?? "",
     ac_fan_only_override: e.ac_fan_only_override ?? "",
     heater_fan_only_override: e.heater_fan_only_override ?? "",
+    ac_device_managed: e.ac_device_managed ?? "",
+    heater_device_managed: e.heater_device_managed ?? "",
     fans: (e.fans ?? []).map((f) => ({
       entity_id: f.entity_id,
       slug: f.slug,

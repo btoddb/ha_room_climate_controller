@@ -474,7 +474,7 @@ export class RoomClimateControl extends LitElement {
       useToggle: c.use_ac,
       targetHelper: c.target_cooling,
       highOffsetHelper: c.cooling_high_offset,
-      modeFn: (hass, id) => getClimateHoldMode(hass, id, c.ac_setpoint_hold),
+      modeFn: (hass, id) => getClimateHoldMode(hass, id, c.ac_setpoint_hold, c.ac_device_managed),
       fanOnlyOverrideToggle: c.ac_fan_only_override,
       suppressed: winOpen,
       resume: {
@@ -489,7 +489,8 @@ export class RoomClimateControl extends LitElement {
       useToggle: c.use_heater,
       targetHelper: c.target_heating,
       highOffsetHelper: c.heating_high_offset,
-      modeFn: (hass, id) => getClimateHoldMode(hass, id, c.heater_setpoint_hold),
+      modeFn: (hass, id) =>
+        getClimateHoldMode(hass, id, c.heater_setpoint_hold, c.heater_device_managed),
       fanOnlyOverrideToggle: sharedClimateDevice ? undefined : c.heater_fan_only_override,
       suppressed: winOpen,
       resume: {
