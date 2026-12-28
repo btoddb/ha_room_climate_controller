@@ -17,8 +17,6 @@ export interface DeviceSettingsFields {
   subtractOffsets?: boolean;
   /** Fan reverse switch entity; set only when the fan is reversible (UX-28). */
   reverseToggle?: string;
-  /** Device-managed switch entity (CC-49, UX-40); empty/undefined when absent. */
-  deviceManagedToggle?: string;
 }
 
 /** The room's fan settings: one target (+ reverse when reversible, + its own
@@ -65,7 +63,6 @@ export function buildDeviceSettingsFields(
       target: config.target_cooling,
       mediumOffset: config.cooling_medium_offset,
       highOffset: config.cooling_high_offset,
-      deviceManagedToggle: config.ac_device_managed,
     });
   }
 
@@ -76,7 +73,6 @@ export function buildDeviceSettingsFields(
       mediumOffset: config.heating_medium_offset,
       highOffset: config.heating_high_offset,
       subtractOffsets: true,
-      deviceManagedToggle: config.heater_device_managed,
     });
   }
 
@@ -183,8 +179,6 @@ function renderOffsetSlider(
   `;
 }
 
-/** A labeled entity-toggle settings row (fan Reverse, UX-28; Device-managed,
-UX-40). Renders nothing when the entity is absent. */
 function renderReverseRow(
   hass: HomeAssistant,
   entityId: string | undefined,
@@ -229,7 +223,6 @@ export function renderDeviceSettingsSection(
       ${renderOffsetSlider(hass, fields.mediumOffset, "Medium offset", medComputed)}
       ${renderOffsetSlider(hass, fields.highOffset, "High offset", highComputed)}
       ${renderReverseRow(hass, fields.reverseToggle)}
-      ${renderReverseRow(hass, fields.deviceManagedToggle, "Device-managed")}
     </div>
   `;
 }

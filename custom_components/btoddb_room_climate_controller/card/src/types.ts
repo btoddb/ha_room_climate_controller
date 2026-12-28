@@ -54,7 +54,8 @@ export interface RoomClimateControlConfig extends LovelaceCardConfig {
   use_heater: string;
   ac_fan_only_override?: string;
   heater_fan_only_override?: string;
-  /** The A/C's device-managed switch (CC-49, UX-40). Empty when absent. */
+  /** The A/C's device-managed switch (CC-49, UX-40), shown as the "Dev Mgd"
+  toggle on the Cooling row. Empty when absent. */
   ac_device_managed?: string;
   /** The heater's device-managed switch (CC-49, UX-40). In a combined room it
   is the shared A/C switch. Empty when absent. */

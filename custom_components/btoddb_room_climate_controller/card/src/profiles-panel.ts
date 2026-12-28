@@ -182,29 +182,51 @@ export class RoomClimateProfilesPanel extends LitElement {
     `;
   }
 
+  /** One toggle column of a profile device row. `show` says whether the column
+  exists for this profile at all; a row without the toggle then reserves a
+  fixed-width spacer so every row's toggles — and therefore the centered temp
+  inputs — line up vertically (UX-21). */
+  private _renderToggleSlot(
+    label: string,
+    entityId: string | undefined,
+    show: boolean
+  ): TemplateResult | typeof nothing {
+    if (!show) return nothing;
+    const obj = entityConfigured(entityId) ? getStateObj(this.hass, entityId!) : undefined;
+    if (!obj) return html`<div class="profile-use" aria-hidden="true"></div>`;
+    return html`
+      <div class="profile-use">
+        <span class="profile-use-label">${label}</span>
+        <ha-entity-toggle .hass=${this.hass} .stateObj=${obj}></ha-entity-toggle>
+      </div>
+    `;
+  }
+
   private _renderDeviceRow(
     label: string,
     useEntityId: string | undefined,
     tempEntityId: string | undefined,
-    extraToggles: { label: string; entityId?: string }[] = [],
+    slots: { managed: boolean; extra: boolean },
+    toggles: { managed?: string; extra?: { label: string; entityId?: string } } = {},
     humidityEntityId?: string
   ): TemplateResult | typeof nothing {
+    const resolves = (id?: string) =>
+      entityConfigured(id) && getStateObj(this.hass, id!) !== undefined;
     const tempObj = entityConfigured(tempEntityId)
       ? getStateObj(this.hass, tempEntityId!)
       : undefined;
-    const useObj = entityConfigured(useEntityId)
-      ? getStateObj(this.hass, useEntityId!)
-      : undefined;
-    const extras = extraToggles.flatMap((t) => {
-      const obj = entityConfigured(t.entityId)
-        ? getStateObj(this.hass, t.entityId!)
-        : undefined;
-      return obj ? [{ label: t.label, obj }] : [];
-    });
     const humidityObj = entityConfigured(humidityEntityId)
       ? getStateObj(this.hass, humidityEntityId!)
       : undefined;
-    if (!tempObj && !useObj && extras.length === 0 && !humidityObj) return nothing;
+    if (
+      !tempObj &&
+      !humidityObj &&
+      !resolves(useEntityId) &&
+      !resolves(toggles.managed) &&
+      !resolves(toggles.extra?.entityId)
+    ) {
+      return nothing;
+    }
 
     return html`
       <div class="profile-device-row">
@@ -216,22 +238,13 @@ export class RoomClimateProfilesPanel extends LitElement {
             : nothing}
         </div>
         <div class="profile-device-toggles">
-          ${extras.map(
-            (extra) => html`
-              <div class="profile-use">
-                <span class="profile-use-label">${extra.label}</span>
-                <ha-entity-toggle .hass=${this.hass} .stateObj=${extra.obj}></ha-entity-toggle>
-              </div>
-            `
+          ${this._renderToggleSlot("Dev Mgd", toggles.managed, slots.managed)}
+          ${this._renderToggleSlot(
+            toggles.extra?.label ?? "",
+            toggles.extra?.entityId,
+            slots.extra
           )}
-          ${useObj
-            ? html`
-                <div class="profile-use">
-                  <span class="profile-use-label">Use</span>
-                  <ha-entity-toggle .hass=${this.hass} .stateObj=${useObj}></ha-entity-toggle>
-                </div>
-              `
-            : nothing}
+          ${this._renderToggleSlot("Use", useEntityId, true)}
         </div>
       </div>
     `;
@@ -241,23 +254,35 @@ export class RoomClimateProfilesPanel extends LitElement {
     if (!room.roomKey) {
       return html`<div class="profile-hint">Preset entities loading… refresh in a moment.</div>`;
     }
+    const resolves = (id?: string) =>
+      entityConfigured(id) && getStateObj(this.hass, id!) !== undefined;
+    // A toggle column exists only when some row of this profile has it.
+    const slots = {
+      managed: resolves(room.managedCooling) || resolves(room.managedHeating),
+      extra:
+        resolves(room.fanOverride) ||
+        room.fans.some((fan) => fan.reversible && resolves(fan.reverseEntity)),
+    };
     return html`
       <div class="profile-room-block">
-        ${this._renderDeviceRow("Cooling", room.useCooling, room.cooling, [
-          { label: "Dev Mgd", entityId: room.managedCooling },
-          { label: "Fan Ovr", entityId: room.fanOverride },
-        ])}
+        ${this._renderDeviceRow("Cooling", room.useCooling, room.cooling, slots, {
+          managed: room.managedCooling,
+          extra: { label: "Fan Ovr", entityId: room.fanOverride },
+        })}
         ${room.has_heating !== false
-          ? this._renderDeviceRow("Heating", room.useHeating, room.heating, [
-              { label: "Dev Mgd", entityId: room.managedHeating },
-            ])
+          ? this._renderDeviceRow("Heating", room.useHeating, room.heating, slots, {
+              managed: room.managedHeating,
+            })
           : nothing}
         ${room.fans.map((fan) =>
           this._renderDeviceRow(
             fan.label,
             fan.useEntity,
             fan.tempEntity,
-            fan.reversible ? [{ label: "Reverse", entityId: fan.reverseEntity }] : [],
+            slots,
+            fan.reversible
+              ? { extra: { label: "Reverse", entityId: fan.reverseEntity } }
+              : {},
             fan.humidityEntity
           )
         )}
@@ -266,7 +291,8 @@ export class RoomClimateProfilesPanel extends LitElement {
               "Vent Fan",
               room.vent.useEntity,
               room.vent.tempEntity,
-              [],
+              slots,
+              {},
               room.vent.humidityEntity
             )
           : nothing}
