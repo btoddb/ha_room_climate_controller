@@ -16,6 +16,7 @@ from .const import (
     DEVICE_FAN,
     DEVICE_VENT,
     KEY_AC_FAN_ONLY,
+    KEY_DEVICE_MANAGED,
     KEY_MANUAL_MODE,
     KEY_TARGET,
     KEY_USE,
@@ -40,11 +41,14 @@ _PROFILE_LOGGER = logging.getLogger(LOGGER_PROFILE)
 
 def _describe_settings(room: Room, profile: Profile) -> str:
     """Render a profile's presets (non-fan devices + each fan) for the log line."""
-    parts = [
-        f"{device} {'on' if p.use else 'off'}@{int(p.temp)}°F"
-        for device in room.devices
-        if device != DEVICE_FAN and (p := profile.presets.get(device)) is not None
-    ]
+    parts = []
+    for device in room.devices:
+        if device == DEVICE_FAN or (p := profile.presets.get(device)) is None:
+            continue
+        part = f"{device} {'on' if p.use else 'off'}@{int(p.temp)}°F"
+        if room.has_device_managed(device) and p.device_managed:
+            part += " device-managed"
+        parts.append(part)
     if room.has_fan:
         for eid in room.fan_entities:
             fp = profile.fan_presets.get(fan_slug(eid))
@@ -98,6 +102,20 @@ async def async_apply_profile(
         preset = profile.presets.get(device)
         if preset is None:
             continue
+        # PR-15: write device-managed before Use/target, so the evaluations
+        # those writes trigger already run under the profile's mode instead of
+        # first commanding the device the other way.
+        if room.has_device_managed(device) and (
+            managed_eid := resolve_room_entity(
+                hass, entry.entry_id, room.key, KEY_DEVICE_MANAGED[device], "switch"
+            )
+        ):
+            await hass.services.async_call(
+                "switch",
+                "turn_on" if preset.device_managed else "turn_off",
+                {"entity_id": managed_eid},
+                blocking=True,
+            )
         if use_eid := resolve_room_entity(
             hass, entry.entry_id, room.key, KEY_USE[device], "switch"
         ):

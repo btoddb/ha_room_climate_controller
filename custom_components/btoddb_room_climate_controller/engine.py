@@ -330,6 +330,12 @@ class EngineInputs:
     # config value to the default before building inputs.
     heater_setpoint_offset: int = 2
     ac_setpoint_offset: int = 2
+    # CC-49: device-managed mode per climate role. When on, the engine only
+    # keeps that device in its HVAC mode at the room target and lets the
+    # device's own thermostat and fan logic do the rest. A combined heat pump
+    # is governed by ``ac_device_managed`` alone (it has one shared toggle).
+    ac_device_managed: bool = False
+    heater_device_managed: bool = False
 
     # derived helpers ----------------------------------------------------
     @property
@@ -353,6 +359,11 @@ class EngineInputs:
         return any(f.use for f in self.fans)
 
     @property
+    def heating_device_managed(self) -> bool:
+        """Whether the device that heats this room is device-managed (CC-49)."""
+        return self.ac_device_managed if self.combined else self.heater_device_managed
+
+    @property
     def ac_setpoint_int(self) -> int:
         """Return the A/C climate setpoint: room target minus the A/C offset (CC-35)."""
         # The engine controls comfort via fan speed, so the climate's own target
@@ -368,6 +379,10 @@ class EngineInputs:
         # mode-transition — the controller's resolved-vs-memory skip in
         # ``RoomController._run`` (controller.py) absorbs that without
         # looping.
+        # CC-50: a device-managed device's own thermostat decides when to
+        # stop, so its setpoint is the room target itself — no offset.
+        if self.ac_device_managed:
+            return int(self.target_cooling)
         return int(self.target_cooling - self.ac_setpoint_offset)
 
     @property
@@ -381,6 +396,9 @@ class EngineInputs:
         # superseded by CC-35). Truncated with int() (CC-5): rounding it up
         # would be the unsafe direction, risking a value the device rejects as
         # out of range. Mirrors cooling's ``ac_setpoint_int``.
+        # CC-50: no offset while device-managed (see ``ac_setpoint_int``).
+        if self.heating_device_managed:
+            return int(self.target_heating)
         return int(self.target_heating + self.heater_setpoint_offset)
 
 
@@ -556,7 +574,11 @@ def _combined(inp: EngineInputs, out: _Out) -> None:  # noqa: PLR0912
         )
     )
 
-    if uses_disabled and not use_fan_only:
+    managed = inp.ac_device_managed
+    if managed:
+        # CC-49: the device's own thermostat cycles it; pick the mode only.
+        decision = _managed_combined_decision(inp, ac.hvac_mode)
+    elif uses_disabled and not use_fan_only:
         decision = OFF
     elif needs_cool:
         decision = COOL
@@ -599,11 +621,36 @@ def _combined(inp: EngineInputs, out: _Out) -> None:  # noqa: PLR0912
     if inp.ac_power and decision == OFF and inp.ac_power.is_on:
         out.add(Delay(inp.command_delay_ms), SwitchTurnOff(inp.ac_power.entity_id))
 
-    if ac.fan_modes and decision != OFF:
+    # CC-51: a device-managed heat pump picks its own fan speed.
+    if ac.fan_modes and decision != OFF and not managed:
         label = _combined_speed_label(inp, decision)
         matched = match_fan_mode(ac.fan_modes, label)
         if matched and ac.fan_mode != matched:
             out.add(Delay(inp.command_delay_ms), SetFanMode(ac.entity_id, matched))
+
+
+def _managed_combined_decision(inp: EngineInputs, current: str) -> str:
+    """
+    Pick a device-managed heat pump's HVAC mode (CC-49).
+
+    Use toggles alone decide — the room temperature does not start or stop the
+    device — except to choose between Cool and Heat when both Uses are on:
+    the current mode is kept until the room crosses the *other* target by
+    ``HYSTERESIS_ON``, and from any other mode the midpoint of the two targets
+    decides. An open window (CC-20) still forces Off.
+    """
+    if inp.window_open or not (inp.use_ac or inp.use_heater):
+        return OFF
+    if not inp.use_heater:
+        return COOL
+    if not inp.use_ac:
+        return HEAT
+    if current == COOL:
+        return HEAT if _wants_heat(inp.room_temp, inp.target_heating, False) else COOL  # noqa: FBT003
+    if current == HEAT:
+        return COOL if _wants_cool(inp.room_temp, inp.target_cooling, False) else HEAT  # noqa: FBT003
+    midpoint = (inp.target_cooling + inp.target_heating) / 2
+    return COOL if inp.room_temp >= midpoint else HEAT
 
 
 def _combined_speed_label(inp: EngineInputs, decision: str) -> str:
@@ -640,6 +687,11 @@ def _split_ac(inp: EngineInputs, out: _Out) -> None:
         )
     )
     decision = COOL if needs_cool else (FAN_ONLY if override_fan_only else OFF)
+    managed = inp.ac_device_managed
+    if managed:
+        # CC-49: Use on → Cool whatever the room temperature (the device's own
+        # thermostat cycles it); never Fan Only. CC-20 still applies.
+        decision = COOL if inp.use_ac and not inp.window_open else OFF
 
     # CC-41: a held A/C (and its power switch) is left alone; the companion
     # fan below still follows the decision.
@@ -674,8 +726,9 @@ def _split_ac(inp: EngineInputs, out: _Out) -> None:
         if inp.ac_power and decision == OFF and inp.ac_power.is_on:
             out.add(SwitchTurnOff(inp.ac_power.entity_id))
 
-    # CC-41: a held climate never gets SetFanMode either.
-    has_fan_modes = bool(ac.fan_modes) and not ac.held
+    # CC-41: a held climate never gets SetFanMode either. CC-51: nor does a
+    # device-managed one — it picks its own fan speed.
+    has_fan_modes = bool(ac.fan_modes) and not ac.held and not managed
     if not (has_fan_modes or inp.ac_fan):
         return
     if decision in (COOL, FAN_ONLY):
@@ -713,6 +766,11 @@ def _split_heater(inp: EngineInputs, out: _Out) -> None:
         )
     )
     decision = HEAT if needs_heat else (FAN_ONLY if override_fan_only else OFF)
+    managed = inp.heater_device_managed
+    if managed:
+        # CC-49: Use on → Heat whatever the room temperature (the device's own
+        # thermostat cycles it); never Fan Only. CC-20 still applies.
+        decision = HEAT if inp.use_heater and not inp.window_open else OFF
     current = heater.hvac_mode
 
     # CC-41: a held heater (and its power switch) is left alone; the companion
@@ -765,8 +823,8 @@ def _split_heater(inp: EngineInputs, out: _Out) -> None:
             out.add(SwitchTurnOff(inp.heater_power.entity_id))
 
     # CC-41: a held climate never gets SetFanMode, nor the SetHvacMode(OFF)
-    # fallback below.
-    has_fan_modes = bool(heater.fan_modes) and not heater.held
+    # fallback below. CC-51: a device-managed one never gets SetFanMode.
+    has_fan_modes = bool(heater.fan_modes) and not heater.held and not managed
     if not (has_fan_modes or inp.heater_fan):
         return
     if decision in (HEAT, FAN_ONLY):

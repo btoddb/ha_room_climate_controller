@@ -39,6 +39,10 @@ export interface RoomPresetConfig {
   useCooling?: string;
   useHeating?: string;
   fanOverride?: string;
+  /** Device-managed toggles (PR-15): the profile's preset switches, or the
+  room's live switches for copy-room. Undefined when the device has none. */
+  managedCooling?: string;
+  managedHeating?: string;
   cooling: string;
   heating?: string;
   /** One entry per fan in the room (empty when the room has no fan). */

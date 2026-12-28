@@ -27,8 +27,14 @@ their controls are **native entities**, and a reactive engine drives your real
   (on/off or speed) leaves that fan alone for an hour. A hold (or a vent fan or
   standalone fan manual override) can be ended early with the room's **Resume
   control** button or service.
+- **Device-managed mode.** Each A/C / heater (or combined heat pump) has a
+  **Device-managed** switch. While it is on the controller only sets the device's
+  HVAC mode and its setpoint (the room target, no offset) and leaves the rest —
+  cycling, fan speed — to the device's own thermostat. Profiles carry the toggle
+  per device, so activating a profile can set the device's mode and temperature
+  and then leave the controller hands-off.
 - **Daily profiles.** A profile is a named, scheduled preset for a room (per-device
-  target temps + use toggles + fan-only override). At its scheduled time (or via
+  target temps + use toggles + device-managed toggles + fan-only override). At its scheduled time (or via
   "apply now") it copies its presets onto the room's live entities and the
   controller takes it from there. Profiles are stored in `.storage` and edited
   through the card or their own entities (`switch.*`, `time.*`, `number.*`).

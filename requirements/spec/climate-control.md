@@ -33,6 +33,7 @@ fan's source entity id**, so per-fan keys take the form `…__<slug>`.
 - **Use** toggle — `switch.*` (`use_ac` / `use_heater`; per fan, `use_fan__<slug>`; vent fan, `use_vent_fan`).
 - **Manual mode** — one `switch.*` per room (`manual_mode`).
 - **Fan-only override** — `switch.*` per applicable device (see CC-12).
+- **Device-managed** — `switch.*` per cooling/heating device (`ac_device_managed` / `heater_device_managed`; a combined room has only `ac_device_managed`), default off (see CC-49).
 - **Fan reverse** — `switch.*` per fan (`fan_reverse__<slug>`; see CC-22). The vent fan has no reverse control (on/off only).
 - **Humidity target** — `number.*` **per humidity-triggered device**, range **30–90 %**, default **60**: per standalone fan (`fan_humidity_target__<slug>`), and for the vent fan (`vent_fan_humidity_target`). Created **only** when the room has a humidity sensor (and, for a fan's own target, that fan is configured) — CC-28/CC-37.
 - **Humidity medium offset** and **Humidity high offset** — `number.*` **per standalone fan**, range **1–30 %** (`fan_humidity_medium_offset__<slug>` / `fan_humidity_high_offset__<slug>`, defaults 5/10). Same creation condition as that fan's humidity target (CC-28); they define that fan's humidity speed thresholds. The vent fan has no speed tiers, so it has no humidity offset entities (CC-37).
@@ -86,6 +87,22 @@ Speed is a 3-tier function of how far the room is past the target:
   - **Use off** → fan-only **only if** the room has no standalone fan, *or* its standalone fan's Use toggle is on; otherwise off.
   - Heaters additionally run fan-only **natively** whenever Use heater is on and they're not actively heating (no override needed).
   - **Multi-fan generalization:** "the room has a standalone fan" means whether **any** fan is configured, and "its standalone fan's Use toggle is on" means whether **any** fan's Use is on (the aggregate `use_fan = any(fan.use)`) — this preserves the single-fan behavior.
+
+## Device-managed mode
+
+Some devices — a heat pump in particular — do a better, quieter job when their own
+thermostat and fan logic are in charge. **Device-managed** mode reduces the
+controller's job for one climate device to two things: the device's **HVAC mode**
+and its **setpoint**. The device manages everything else.
+
+- **CC-49** Each cooling/heating device has a **Device-managed** switch — `ac_device_managed` ("A/C device-managed") and `heater_device_managed` ("Heater device-managed"), default **off**, restored across restarts, created whenever the room has that device. A **combined** room (CC-2) is one device and has only `ac_device_managed`, which governs both roles; in a split room each device is governed by its own switch independently. While a device's switch is on, its decision ignores the room temperature (no CC-27 start/stop) and is never Fan Only:
+  - **Split A/C:** **Use A/C** on → **Cool**; off → **Off**.
+  - **Split heater:** **Use heater** on → **Heat**; off → **Off**.
+  - **Combined:** only Use A/C on → **Cool**; only Use heater on → **Heat**; both off → **Off**. With **both** on the room temperature picks the mode (but still never stops the device): a device in `cool` stays in Cool until `room <= target_heating − 1.0`, then switches to Heat; a device in `heat` stays in Heat until `room >= target_cooling + 1.0`, then switches to Cool; a device in any other mode (off, fan-only, …) gets Cool when `room >= (target_cooling + target_heating) / 2`, else Heat.
+
+  The engine stays stateless and idempotent (CC-19): once the device reports the decided mode and the setpoint has been sent, an evaluation emits nothing for it, so activating a profile (which writes Use toggles and targets, PR-4) sets the device's mode and temperature and the controller is then hands-off until a Use toggle, a target or (combined, both Uses on) the mode choice changes. A device whose HVAC mode is changed by other means is put back in the decided mode at the next evaluation.
+- **CC-50** While device-managed, the device's setpoint is the **room target itself** — `int(target_cooling)` in Cool, `int(target_heating)` in Heat (truncated per CC-5) — with **no** CC-35 offset: the device's own thermostat now decides when to stop, so it must stop at the target. The CC-19 memory gate and the send-time live clamp (CC-35) apply unchanged, so a target change sends exactly one new `SetTemperature`, and so does turning the switch on or off while conditioning (the desired value moves by the offset).
+- **CC-51** While device-managed, the controller sends the device **no climate `fan_mode` commands**, and its **fan-only override** (CC-12) is ignored. Everything else is unchanged: the device's **power switch** (CC-4) is turned on before Cool/Heat and off with Off; an **open window** (CC-20) forces Off until every window closes; **Manual mode** (CC-15), **setpoint holds** (CC-41..CC-44 — a held device gets no commands, and on expiry the device-managed setpoint is re-asserted) and **Resume control** (CC-45) behave as before; and a split device's **companion fan** entity (CC-3), being a separate entity the device cannot manage itself, keeps following the fan-speed tiers (CC-7) while the decision is Cool/Heat and is turned off with Off. Profiles carry the switch as a per-device preset and write it on apply (PR-15).
 
 ## Standalone fan control
 

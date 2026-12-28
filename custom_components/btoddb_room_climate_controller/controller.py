@@ -32,7 +32,9 @@ from .const import (
     DOMAIN,
     FAN_ECHO_WINDOW_SECONDS,
     FAN_OVERRIDE_SECONDS,
+    KEY_AC_DEVICE_MANAGED,
     KEY_AC_FAN_ONLY,
+    KEY_HEATER_DEVICE_MANAGED,
     KEY_HEATER_FAN_ONLY,
     KEY_HIGH_OFFSET,
     KEY_MANUAL_MODE,
@@ -233,18 +235,42 @@ def _describe_command(cmd: Command, room: Room) -> str:  # noqa: PLR0911
     return repr(cmd)
 
 
+def _climate_context(
+    name: str, target: float, medium: float, high: float, *, managed: bool
+) -> str:
+    """
+    Render one climate device's target + thresholds for the CC-L7 context.
+
+    CC-49: a device-managed device has no fan-speed tiers in play, so its
+    med/high thresholds are replaced by a "device-managed" marker.
+    """
+    if managed:
+        return f"{name} target {int(target)}°F device-managed"
+    return f"{name} target {int(target)}°F (med {int(medium)}°F high {int(high)}°F)"
+
+
 def _threshold_context(room: Room, inputs: EngineInputs) -> str:
     """Compact room-temp + per-device threshold summary (CC-L7)."""
     parts = [f"temp {int(inputs.room_temp)}°F"]
     if room.has_ac:
         parts.append(
-            f"cooling target {int(inputs.target_cooling)}°F "
-            f"(med {int(inputs.cooling_medium)}°F high {int(inputs.cooling_high)}°F)"
+            _climate_context(
+                "cooling",
+                inputs.target_cooling,
+                inputs.cooling_medium,
+                inputs.cooling_high,
+                managed=inputs.ac_device_managed,
+            )
         )
     if room.has_heater:
         parts.append(
-            f"heating target {int(inputs.target_heating)}°F "
-            f"(med {int(inputs.heating_medium)}°F high {int(inputs.heating_high)}°F)"
+            _climate_context(
+                "heating",
+                inputs.target_heating,
+                inputs.heating_medium,
+                inputs.heating_high,
+                managed=inputs.heating_device_managed,
+            )
         )
     if inputs.room_humidity is not None:
         parts.append(f"humidity {int(inputs.room_humidity)}%")
@@ -649,6 +675,8 @@ class RoomController:
             KEY_MANUAL_MODE,
             KEY_AC_FAN_ONLY,
             KEY_HEATER_FAN_ONLY,
+            KEY_AC_DEVICE_MANAGED,
+            KEY_HEATER_DEVICE_MANAGED,
         ):
             if eid := self._resolve(key, "switch"):
                 ids.add(eid)
@@ -1402,6 +1430,12 @@ class RoomController:
             ),
             heater_setpoint_offset=room.heater_setpoint_offset,
             ac_setpoint_offset=room.ac_setpoint_offset,
+            # CC-49: a combined room has only the A/C switch; the engine
+            # applies it to both roles.
+            ac_device_managed=self._switch_state(KEY_AC_DEVICE_MANAGED, default=False),
+            heater_device_managed=self._switch_state(
+                KEY_HEATER_DEVICE_MANAGED, default=False
+            ),
             target_cooling=target_cooling,
             cooling_medium=target_cooling + cool_med,
             cooling_high=target_cooling + cool_high,
