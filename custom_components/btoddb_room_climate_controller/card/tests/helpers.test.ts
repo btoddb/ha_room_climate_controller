@@ -411,61 +411,6 @@ describe("formatUntilTime", () => {
   });
 });
 
-describe("getClimateHoldMode device-managed suffix (UX-40)", () => {
-  const AC = "climate.ac";
-  const HOLD = "sensor.ac_setpoint_hold";
-  const MANAGED = "switch.ac_device_managed";
-  const UNTIL = new Date(2026, 9, 3, 15, 42).toISOString();
-
-  function managedHass(
-    hvacState: string,
-    managed: string | undefined,
-    holdState = "none"
-  ): HomeAssistant {
-    const states: Record<string, unknown> = {
-      [AC]: { entity_id: AC, state: hvacState, attributes: {} },
-      [HOLD]: { entity_id: HOLD, state: holdState, attributes: { until: UNTIL } },
-    };
-    if (managed !== undefined) {
-      states[MANAGED] = { entity_id: MANAGED, state: managed, attributes: {} };
-    }
-    return { states } as HomeAssistant;
-  }
-
-  it("appends the suffix while the switch is on", () => {
-    assert.equal(
-      getClimateHoldMode(managedHass("heat", "on"), AC, HOLD, MANAGED),
-      "Heat · device-managed"
-    );
-    assert.equal(
-      getClimateHoldMode(managedHass("off", "on"), AC, undefined, MANAGED),
-      "Off · device-managed"
-    );
-  });
-
-  it("puts the suffix before an active hold", () => {
-    assert.equal(
-      getClimateHoldMode(managedHass("heat", "on", "active"), AC, HOLD, MANAGED),
-      "Heat · device-managed · hold until 3:42 PM"
-    );
-  });
-
-  it("shows the plain mode when the switch is off, missing or unconfigured", () => {
-    assert.equal(getClimateHoldMode(managedHass("cool", "off"), AC, HOLD, MANAGED), "Cool");
-    assert.equal(
-      getClimateHoldMode(managedHass("cool", "unavailable"), AC, HOLD, MANAGED),
-      "Cool"
-    );
-    assert.equal(getClimateHoldMode(managedHass("cool", undefined), AC, HOLD, MANAGED), "Cool");
-    assert.equal(getClimateHoldMode(managedHass("cool", "on"), AC, HOLD, ""), "Cool");
-  });
-
-  it("keeps a missing device as a dash", () => {
-    const hass = { states: {} } as HomeAssistant;
-    assert.equal(getClimateHoldMode(hass, AC, HOLD, MANAGED), "—");
-  });
-});
-
 describe("getClimateHoldMode", () => {
   const AC = "climate.ac";
   const HOLD = "sensor.ac_setpoint_hold";

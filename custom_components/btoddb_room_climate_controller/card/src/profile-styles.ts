@@ -272,11 +272,15 @@ export const profileSectionStyles = css`
     gap: 8px;
   }
 
+  /* Fixed width (also used empty, as a spacer) so every row's toggle columns
+     line up and the centered temp inputs align vertically (UX-21). */
   .profile-use {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 2px;
+    width: 48px;
+    flex-shrink: 0;
   }
 
   .profile-use-label {

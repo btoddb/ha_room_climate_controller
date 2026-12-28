@@ -56,21 +56,14 @@ export function getHvacMode(hass: HomeAssistant, entityId: string): string {
 /** Cooling/Heating row status (UX-37): the plain `getHvacMode` status, plus
 `· hold until <h:mm AM/PM>` (browser-local time) while the device's setpoint
 hold sensor (CC-41) reads "active" with a valid `until` timestamp. A missing,
-unavailable, unknown, or "none" sensor reads as no hold; a "—" status stays "—".
-While the device's device-managed switch (CC-49) is on, `· device-managed` is
-appended first (UX-40), e.g. `Heat · device-managed · hold until 3:42 PM`. */
+unavailable, unknown, or "none" sensor reads as no hold; a "—" status stays "—". */
 export function getClimateHoldMode(
   hass: HomeAssistant,
   entityId: string,
-  holdEntityId?: string,
-  managedEntityId?: string
+  holdEntityId?: string
 ): string {
-  let base = getHvacMode(hass, entityId);
-  if (base === "—") return base;
-  if (entityConfigured(managedEntityId) && hass.states[managedEntityId!]?.state === "on") {
-    base = `${base} · device-managed`;
-  }
-  if (!entityConfigured(holdEntityId)) return base;
+  const base = getHvacMode(hass, entityId);
+  if (base === "—" || !entityConfigured(holdEntityId)) return base;
   const hold = hass.states[holdEntityId!];
   if (!hold || hold.state !== "active") return base;
   const t = formatUntilTime(hold.attributes.until);

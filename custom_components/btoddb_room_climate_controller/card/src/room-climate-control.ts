@@ -251,6 +251,12 @@ export class RoomClimateControl extends LitElement {
       c.fans.some((fan) => entityConfigured(fan.humidity_target)) ||
       (entityConfigured(c.vent_fan_entity) && entityConfigured(c.vent_humidity_target));
 
+    // The Dev Mgd column (and its spacers) only render when the room has a
+    // device-managed switch at all (UX-40), i.e. it has a cooling/heating device.
+    const showManagedCol = [c.ac_device_managed, c.heater_device_managed].some(
+      (id) => entityConfigured(id) && getStateObj(this.hass, id!) !== undefined
+    );
+
     // A labeled value+arrows column (UX-9): the word "target" is dropped from
     // the visible value, which sits above the arrows in fixed-height text so
     // rows never shift whether or not a value is present (UX-6).
@@ -295,6 +301,8 @@ export class RoomClimateControl extends LitElement {
       highOffsetHelper?: string;
       modeFn: (hass: HomeAssistant, id: string) => string;
       fanOnlyOverrideToggle?: string;
+      /** This row's device-managed switch (CC-49, UX-40); cooling/heating only. */
+      deviceManagedToggle?: string;
       suppressed?: boolean;
       /** This row's own humidity target entity, or undefined/empty when this
       row isn't humidity-triggered (cooling/heating rows). */
@@ -313,6 +321,7 @@ export class RoomClimateControl extends LitElement {
         highOffsetHelper,
         modeFn,
         fanOnlyOverrideToggle,
+        deviceManagedToggle,
         suppressed = false,
         humidityTargetHelper,
         humidityHighOffsetHelper,
@@ -351,6 +360,10 @@ export class RoomClimateControl extends LitElement {
       const showFanOvrCol = entityConfigured(fanOnlyOverrideToggle);
       const fanOvrState = showFanOvrCol
         ? getStateObj(this.hass, fanOnlyOverrideToggle!)
+        : undefined;
+
+      const managedState = entityConfigured(deviceManagedToggle)
+        ? getStateObj(this.hass, deviceManagedToggle!)
         : undefined;
 
       const humidityConfigured = entityConfigured(humidityTargetHelper);
@@ -436,6 +449,19 @@ export class RoomClimateControl extends LitElement {
               `Lower ${label} target`,
               adjustTarget
             )}
+            ${managedState
+              ? html`
+                  <div class="use-toggle">
+                    <span class="use-label">Dev Mgd</span>
+                    <ha-entity-toggle
+                      .hass=${this.hass}
+                      .stateObj=${managedState}
+                    ></ha-entity-toggle>
+                  </div>
+                `
+              : showManagedCol
+                ? html`<div class="toggle-spacer" aria-hidden="true"></div>`
+                : nothing}
             ${showFanOvrCol && fanOvrState
               ? html`
                   <div class="use-toggle">
@@ -474,8 +500,9 @@ export class RoomClimateControl extends LitElement {
       useToggle: c.use_ac,
       targetHelper: c.target_cooling,
       highOffsetHelper: c.cooling_high_offset,
-      modeFn: (hass, id) => getClimateHoldMode(hass, id, c.ac_setpoint_hold, c.ac_device_managed),
+      modeFn: (hass, id) => getClimateHoldMode(hass, id, c.ac_setpoint_hold),
       fanOnlyOverrideToggle: c.ac_fan_only_override,
+      deviceManagedToggle: c.ac_device_managed,
       suppressed: winOpen,
       resume: {
         active: isHoldActive(this.hass, c.ac_setpoint_hold),
@@ -489,8 +516,9 @@ export class RoomClimateControl extends LitElement {
       useToggle: c.use_heater,
       targetHelper: c.target_heating,
       highOffsetHelper: c.heating_high_offset,
-      modeFn: (hass, id) =>
-        getClimateHoldMode(hass, id, c.heater_setpoint_hold, c.heater_device_managed),
+      modeFn: (hass, id) => getClimateHoldMode(hass, id, c.heater_setpoint_hold),
+      // A combined heat pump has one shared switch, shown on the Cooling row.
+      deviceManagedToggle: sharedClimateDevice ? undefined : c.heater_device_managed,
       fanOnlyOverrideToggle: sharedClimateDevice ? undefined : c.heater_fan_only_override,
       suppressed: winOpen,
       resume: {
@@ -564,6 +592,9 @@ export class RoomClimateControl extends LitElement {
               ? html`<div class="target-stack-spacer" aria-hidden="true"></div>`
               : nothing}
             <div class="target-stack-spacer" aria-hidden="true"></div>
+            ${showManagedCol
+              ? html`<div class="toggle-spacer" aria-hidden="true"></div>`
+              : nothing}
             <div class="toggle-spacer" aria-hidden="true"></div>
             <div class="use-toggle">
               <span class="use-label">Use</span>
